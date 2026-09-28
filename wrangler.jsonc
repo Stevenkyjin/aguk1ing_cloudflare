@@ -1,8 +1,0 @@
-{
-  "name": "aguking-announce-cron",
-  "main": "src/index.js",
-  "compatibility_date": "2026-09-01",
-  "triggers": {
-    "crons": ["0 * * * *"]
-  }
-}
