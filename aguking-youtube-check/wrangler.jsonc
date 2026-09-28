@@ -1,0 +1,9 @@
+{
+  "name": "aguking-youtube-check",
+  "main": "src/index.js",
+  "compatibility_date": "2026-09-01",
+  "keep_vars": true,
+  "triggers": {
+    "crons": ["0 * * * *"]
+  }
+}
