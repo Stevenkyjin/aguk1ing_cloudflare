@@ -3,7 +3,10 @@
   "main": "src/index.js",
   "compatibility_date": "2026-09-01",
   "keep_vars": true,
+  // DISABLED: 구 올인원 크론. announce-cron + Val Town cron.ts와 중복이라
+  // Triggers를 끈다. 대시보드에서도 Triggers OFF 또는 Worker 삭제할 것 (WORKERS.md §3).
+  // 빈 배열 = 스케줄 없음 (fetch 핸들러도 없으므로 완전 비활성).
   "triggers": {
-    "crons": ["0 * * * *"]
+    "crons": []
   }
 }
