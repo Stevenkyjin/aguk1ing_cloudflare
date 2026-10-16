@@ -57,6 +57,21 @@ var claude_default = {
       });
     }
 
+    if (req.method === "GET" && pathname === "/health") {
+      const stub = env.TOONATION.get(env.TOONATION.idFromName("main"));
+      const res = await stub.fetch("https://do.internal/status");
+      const s = await res.json();
+      return json({
+        ok: s.ok && s.connected,
+        connected: s.connected,
+        connecting: s.connecting,
+        stopped: s.stopped,
+        pending: s.pending,
+        connectedAt: s.connectedAt,
+        lastError: s.lastError,
+      }, s.connected ? 200 : 503);
+    }
+
     const key = req.headers.get("x-control-key") || searchParams.get("key");
     if (!env.CONTROL_SECRET || !key || !await safeEqual(key, env.CONTROL_SECRET)) {
       return json({ ok: false, error: "unauthorized" }, 401);
