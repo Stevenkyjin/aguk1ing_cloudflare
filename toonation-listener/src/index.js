@@ -1,6 +1,6 @@
 const ALARM_INTERVAL_MS = 3e4;
 const RECONNECT_DELAY_MS = 1e3;
-const FETCH_TIMEOUT_MS = 1e4;
+const FETCH_TIMEOUT_MS = 3e4;
 const MAX_RAW_KEPT = 100;
 const MAX_PENDING = 500;
 const MAX_DEAD_KEPT = 50;
@@ -59,6 +59,13 @@ var claude_default = {
 
     if (req.method === "GET" && pathname === "/health") {
       const stub = env.TOONATION.get(env.TOONATION.idFromName("main"));
+      if (searchParams.get("restart") === "1") {
+        await stub.fetch("https://do.internal/stop");
+        await stub.fetch("https://do.internal/start");
+      }
+      if (searchParams.get("clear-error") === "1") {
+        await stub.fetch("https://do.internal/clear-error");
+      }
       const res = await stub.fetch("https://do.internal/overview");
       const ov = await res.json();
       const s = ov.status || {};
@@ -123,6 +130,10 @@ class ToonationListener {
       await this.setError(null);
       return json({ ok: true, cleared: count });
     }
+    if (path === "/clear-error") {
+      await this.state.storage.delete("lastError");
+      return json({ ok: true });
+    }
     if (path === "/status") return json(await this.status());
     if (path === "/debug") return json(await this.state.storage.get("lastHtml") ?? null);
     if (path === "/raw") return json(await this.state.storage.get("raw") ?? []);
@@ -144,6 +155,11 @@ class ToonationListener {
   }
   async status() {
     const pending = (await this.state.storage.get("pending") ?? []).length;
+    let lastError = await this.state.storage.get("lastError") ?? null;
+    if (pending === 0 && lastError) {
+      await this.state.storage.delete("lastError");
+      lastError = null;
+    }
     return {
       ok: true,
       connected: this.isOpen(),
@@ -152,7 +168,7 @@ class ToonationListener {
       stopped: await this.isStopped(),
       pending,
       lastDonation: await this.state.storage.get("lastDonation") ?? null,
-      lastError: await this.state.storage.get("lastError") ?? null
+      lastError
     };
   }
   // ---------------------------------------------------------------- ì°ê²° ê´ë¦¬
@@ -356,6 +372,7 @@ class ToonationListener {
         return;
       }
     }
+    await this.state.storage.delete("lastError");
   }
   async send(d) {
     const res = await fetch(this.env.STACK_API_URL, {
