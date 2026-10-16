@@ -1,7 +1,7 @@
 const ALARM_INTERVAL_MS = 3e4;
 const RECONNECT_DELAY_MS = 1e3;
 const FETCH_TIMEOUT_MS = 1e4;
-const MAX_RAW_KEPT = 20;
+const MAX_RAW_KEPT = 100;
 const MAX_PENDING = 500;
 const MAX_DEAD_KEPT = 50;
 const WS_OPEN = 1;
@@ -542,6 +542,80 @@ h2 small { font-weight: 400; color: var(--muted); font-size: 14px; }
 }
 .empty { color: var(--muted); padding: 16px 8px; }
 
+.filter-bar {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 16px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+.filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  font-size: 14px;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all .15s ease;
+}
+.filter-btn:hover {
+  border-color: var(--muted);
+  color: var(--text);
+}
+.filter-btn.active {
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
+  font-weight: 700;
+}
+.filter-btn .count {
+  font-size: 12px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+.badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  vertical-align: 0.1em;
+  margin-right: 6px;
+  line-height: 1.2;
+}
+.badge-normal {
+  background: color-mix(in srgb, var(--muted) 16%, transparent);
+  color: var(--muted);
+}
+.badge-video {
+  background: #3b82f620;
+  color: #2563eb;
+  border: 1px solid #3b82f640;
+}
+.badge-roulette {
+  background: #f59e0b20;
+  color: #d97706;
+  border: 1px solid #f59e0b40;
+}
+.badge-luckybox {
+  background: #ec489920;
+  color: #db2777;
+  border: 1px solid #ec489940;
+}
+@media (prefers-color-scheme: dark) {
+  .badge-video { color: #60a5fa; border-color: #3b82f660; }
+  .badge-roulette { color: #fbbf24; border-color: #f59e0b60; }
+  .badge-luckybox { color: #f472b6; border-color: #ec489960; }
+}
+
 .queue li { grid-template-columns: 1fr auto; }
 .queue .msg { grid-column: 1 / 3; }
 
@@ -619,7 +693,14 @@ footer button { padding: 4px 10px; font-size: 14px; }
       <span id="errat"></span>
     </div>
 
-    <h2>\uCD5C\uADFC \uD6C4\uC6D0 <small>\uCD5C\uADFC 20\uAC74</small></h2>
+    <h2>최근 후원 <small id="feedcount">최근 후원 목록</small></h2>
+    <div class="filter-bar" id="filters">
+      <button type="button" class="filter-btn active" data-filter="all">전체 <span class="count" id="count-all">0</span></button>
+      <button type="button" class="filter-btn" data-filter="normal">일반후원 <span class="count" id="count-normal">0</span></button>
+      <button type="button" class="filter-btn" data-filter="video">영상후원 <span class="count" id="count-video">0</span></button>
+      <button type="button" class="filter-btn" data-filter="roulette">룰렛후원 <span class="count" id="count-roulette">0</span></button>
+      <button type="button" class="filter-btn" data-filter="luckybox">럭키박스 <span class="count" id="count-luckybox">0</span></button>
+    </div>
     <ul class="feed" id="feed"></ul>
 
     <div id="queuebox" hidden>
@@ -754,6 +835,18 @@ footer button { padding: 4px 10px; font-size: 14px; }
     btn.disabled = false;
   });
 
+  $("filters").addEventListener("click", function (ev) {
+    var btn = ev.target.closest(".filter-btn");
+    if (!btn) return;
+    var f = btn.dataset.filter;
+    if (!f || f === currentFilter) return;
+    currentFilter = f;
+    document.querySelectorAll(".filter-btn").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.filter === currentFilter);
+    });
+    if (last) renderFeed();
+  });
+
   function stateOf(s) {
     if (s.stopped) return "stopped";
     if (s.connected) return "live";
@@ -794,31 +887,137 @@ footer button { padding: 4px 10px; font-size: 14px; }
     }
   }
 
+  var currentFilter = "all";
+  var TYPE_LABELS = {
+    normal: "일반",
+    video: "영상",
+    roulette: "룰렛",
+    luckybox: "럭키박스"
+  };
+  var TYPE_NAMES = {
+    all: "전체",
+    normal: "일반후원",
+    video: "영상후원",
+    roulette: "룰렛후원",
+    luckybox: "럭키박스"
+  };
+
+  function classifyDonation(item) {
+    var d = (item && item.data) || {};
+    var c = d.content || {};
+
+    // 1. 영상후원 (Video)
+    var hasVideo = d.code_ex === 300 ||
+      (c.video_info != null && c.video_info !== "" && c.video_info !== false) ||
+      (typeof c.video_length === "number" && c.video_length > 0) ||
+      (c.video_begin != null && c.video_begin > 0) ||
+      c.video_id != null ||
+      c.type === "video" || c.type === 1;
+    if (hasVideo) return "video";
+
+    // 2. 룰렛후원 (Roulette)
+    var hasRoulette = d.code_ex === 400 ||
+      (Array.isArray(d.roulette) && d.roulette.length > 0) ||
+      (Array.isArray(c.roulette) && c.roulette.length > 0) ||
+      (typeof d.roulette === "string" && d.roulette.trim().length > 0) ||
+      (typeof c.roulette === "string" && c.roulette.trim().length > 0) ||
+      c.roulette_item != null || c.roulette_name != null ||
+      c.type === "roulette" || c.type === 2 ||
+      (typeof c.message === "string" && (
+        c.message.includes("[룰렛]") ||
+        c.message.includes("🎰") ||
+        /룰렛\s*결과/.test(c.message) ||
+        /룰렛\s*당첨/.test(c.message)
+      ));
+    if (hasRoulette) return "roulette";
+
+    // 3. 럭키박스 (Luckybox)
+    var hasLuckybox = d.code_ex === 500 ||
+      d.luckybox != null || c.luckybox != null || c.lucky_box != null ||
+      c.box_name != null || c.type === "luckybox" || c.type === 3 ||
+      (c.title_info && typeof c.title_info.name === "string" && c.title_info.name.includes("럭키박스")) ||
+      (typeof c.message === "string" && (
+        c.message.includes("[럭키박스]") ||
+        c.message.includes("🎁") ||
+        /럭키\s*박스/.test(c.message)
+      ));
+    if (hasLuckybox) return "luckybox";
+
+    // 4. 일반후원 (Normal / Text / Voice)
+    return "normal";
+  }
+
   function donationRow(item, fresh) {
     var c = (item.data && item.data.content) || {};
+    var type = classifyDonation(item);
     var li = el("li", fresh ? "fresh" : "");
+    li.dataset.type = type;
     li.appendChild(el("time", null, clock(item.at)));
-    li.appendChild(el("span", "who", c.name || c.account || "\uC775\uBA85"));
+
+    var whoSpan = el("span", "who");
+    var badgeLabel = TYPE_LABELS[type] || "일반";
+    whoSpan.appendChild(el("span", "badge badge-" + type, badgeLabel));
+    whoSpan.appendChild(document.createTextNode(c.name || c.account || "익명"));
+    li.appendChild(whoSpan);
+
     li.appendChild(el("span", "amt", won(c.amount)));
-    if (c.message) li.appendChild(el("span", "msg", c.message));
+
+    var msgParts = [];
+    if (c.video_info && c.video_info.title) {
+      msgParts.push("🎬 " + c.video_info.title);
+    }
+    if (c.message) {
+      msgParts.push(c.message);
+    }
+    if (msgParts.length > 0) {
+      li.appendChild(el("span", "msg", msgParts.join("\n")));
+    }
     return li;
   }
 
   function renderFeed() {
-    var items = (last.raw || []).slice().reverse();
+    var rawItems = (last.raw || []).slice().reverse();
     var feed = $("feed");
     var keyOf = function (it) { return it.at + "|" + JSON.stringify(it.data && it.data.content); };
     var firstRender = seen === null;
     var nextSeen = {};
-    feed.replaceChildren();
-    if (items.length === 0) {
-      feed.appendChild(el("li", "empty", "\uC544\uC9C1 \uBC1B\uC740 \uD6C4\uC6D0\uC774 \uC5C6\uC2B5\uB2C8\uB2E4. \uD22C\uB124\uC774\uC158\uC5D0\uC11C \uD14C\uC2A4\uD2B8 \uC54C\uB9BC\uC744 \uBCF4\uB0B4 \uD655\uC778\uD574 \uBCF4\uC138\uC694."));
-    }
-    items.forEach(function (it) {
+
+    var counts = { all: rawItems.length, normal: 0, video: 0, roulette: 0, luckybox: 0 };
+    rawItems.forEach(function (it) {
+      var t = classifyDonation(it);
+      if (counts[t] != null) counts[t]++;
       var k = keyOf(it);
       nextSeen[k] = true;
-      feed.appendChild(donationRow(it, !firstRender && !seen[k]));
     });
+
+    $("count-all").textContent = counts.all;
+    $("count-normal").textContent = counts.normal;
+    $("count-video").textContent = counts.video;
+    $("count-roulette").textContent = counts.roulette;
+    $("count-luckybox").textContent = counts.luckybox;
+
+    var filtered = currentFilter === "all"
+      ? rawItems
+      : rawItems.filter(function (it) { return classifyDonation(it) === currentFilter; });
+
+    var cntElem = $("feedcount");
+    if (cntElem) {
+      cntElem.textContent = currentFilter === "all"
+        ? "총 " + rawItems.length + "건"
+        : TYPE_NAMES[currentFilter] + " " + filtered.length + "건 (전체 " + rawItems.length + "건 중)";
+    }
+
+    feed.replaceChildren();
+    if (rawItems.length === 0) {
+      feed.appendChild(el("li", "empty", "아직 받은 후원이 없습니다. 투네이션에서 테스트 알림을 보내 확인해 보세요."));
+    } else if (filtered.length === 0) {
+      feed.appendChild(el("li", "empty", TYPE_NAMES[currentFilter] + " 내역이 없습니다."));
+    } else {
+      filtered.forEach(function (it) {
+        var k = keyOf(it);
+        feed.appendChild(donationRow(it, !firstRender && !seen[k]));
+      });
+    }
     seen = nextSeen;
   }
 
