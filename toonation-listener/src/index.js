@@ -59,8 +59,9 @@ var claude_default = {
 
     if (req.method === "GET" && pathname === "/health") {
       const stub = env.TOONATION.get(env.TOONATION.idFromName("main"));
-      const res = await stub.fetch("https://do.internal/status");
-      const s = await res.json();
+      const res = await stub.fetch("https://do.internal/overview");
+      const ov = await res.json();
+      const s = ov.status || {};
       return json({
         ok: s.ok && s.connected,
         connected: s.connected,
@@ -939,10 +940,9 @@ footer button { padding: 4px 10px; font-size: 14px; }
       c.roulette_item != null || c.roulette_name != null ||
       c.type === "roulette" || c.type === 2 ||
       (typeof c.message === "string" && (
-        c.message.includes("[룰렛]") ||
-        c.message.includes("🎰") ||
-        /룰렛\s*결과/.test(c.message) ||
-        /룰렛\s*당첨/.test(c.message)
+        c.message.indexOf("[룰렛]") !== -1 ||
+        c.message.indexOf("🎰") !== -1 ||
+        c.message.indexOf("룰렛") !== -1
       ));
     if (hasRoulette) return "roulette";
 
@@ -950,11 +950,12 @@ footer button { padding: 4px 10px; font-size: 14px; }
     var hasLuckybox = d.code_ex === 500 ||
       d.luckybox != null || c.luckybox != null || c.lucky_box != null ||
       c.box_name != null || c.type === "luckybox" || c.type === 3 ||
-      (c.title_info && typeof c.title_info.name === "string" && c.title_info.name.includes("럭키박스")) ||
+      (c.title_info && typeof c.title_info.name === "string" && c.title_info.name.indexOf("럭키박스") !== -1) ||
       (typeof c.message === "string" && (
-        c.message.includes("[럭키박스]") ||
-        c.message.includes("🎁") ||
-        /럭키\s*박스/.test(c.message)
+        c.message.indexOf("[럭키박스]") !== -1 ||
+        c.message.indexOf("🎁") !== -1 ||
+        c.message.indexOf("럭키박스") !== -1 ||
+        c.message.indexOf("럭키 박스") !== -1
       ));
     if (hasLuckybox) return "luckybox";
 
@@ -985,7 +986,7 @@ footer button { padding: 4px 10px; font-size: 14px; }
       msgParts.push(c.message);
     }
     if (msgParts.length > 0) {
-      li.appendChild(el("span", "msg", msgParts.join("\n")));
+      li.appendChild(el("span", "msg", msgParts.join(String.fromCharCode(10))));
     }
     return li;
   }
