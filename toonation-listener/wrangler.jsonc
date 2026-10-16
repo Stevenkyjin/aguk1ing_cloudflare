@@ -2,5 +2,23 @@
   "name": "toonation-listener",
   "main": "src/index.js",
   "compatibility_date": "2026-09-01",
-  "keep_vars": true
+  "keep_vars": true,
+  "vars": {
+    "CHANNEL": "암본이수혁aguking",
+    "STACK_API_URL": "https://aguking-stack.val.run/api/donation"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "TOONATION",
+        "class_name": "ToonationListener"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_classes": ["ToonationListener"]
+    }
+  ]
 }
