@@ -1085,8 +1085,9 @@ footer button { padding: 4px 10px; font-size: 14px; }
     }
 
     var msg = (typeof c.message === "string" && c.message.trim()) ? c.message.trim() : "";
-    if ((!name || !item) && msg && (msg.includes("-") || msg.includes(":"))) {
-      var parts = msg.split(/\s*[-:]\s*/);
+    if ((!name || !item) && msg && (msg.indexOf("-") !== -1 || msg.indexOf(":") !== -1)) {
+      var sep = msg.indexOf("-") !== -1 ? "-" : ":";
+      var parts = msg.split(sep);
       if (parts.length >= 2) {
         if (!name) name = parts[0].trim();
         if (!item) item = parts.slice(1).join(" - ").trim();
@@ -1099,6 +1100,18 @@ footer button { padding: 4px 10px; font-size: 14px; }
     if (item) return item;
     if (name) return name;
     return null;
+  }
+
+  function cleanRouletteText(str) {
+    var s = String(str || "");
+    var out = "";
+    for (var i = 0; i < s.length; i++) {
+      var code = s.charCodeAt(i);
+      if (code > 32 && code !== 45 && code !== 58 && code !== 95) {
+        out += s.charAt(i);
+      }
+    }
+    return out;
   }
 
   function donationRow(item, fresh) {
@@ -1128,8 +1141,8 @@ footer button { padding: 4px 10px; font-size: 14px; }
     if (rawMsg) {
       var isDupRoulette = false;
       if (rResult) {
-        var rNorm = rResult.replace(/[\s\-_:]+/g, "");
-        var mNorm = rawMsg.replace(/[\s\-_:]+/g, "");
+        var rNorm = cleanRouletteText(rResult);
+        var mNorm = cleanRouletteText(rawMsg);
         if (mNorm === rNorm || mNorm === ("결과" + rNorm) || mNorm === ("룰렛" + rNorm)) {
           isDupRoulette = true;
         }
