@@ -939,44 +939,37 @@ footer button { padding: 4px 10px; font-size: 14px; }
     var d = (item && item.data) || {};
     var c = d.content || {};
 
-    // 1. 영상후원 (Video)
-    var hasVideo = d.code_ex === 300 ||
-      (c.video_info != null && c.video_info !== "" && c.video_info !== false) ||
-      (typeof c.video_length === "number" && c.video_length > 0) ||
-      (c.video_begin != null && c.video_begin > 0) ||
-      c.video_id != null ||
-      c.type === "video" || c.type === 1;
-    if (hasVideo) return "video";
+    var codeEx = Number(d.code_ex != null ? d.code_ex : c.code_ex);
+    var code = Number(d.code != null ? d.code : c.code);
 
-    // 2. 룰렛후원 (Roulette)
-    var hasRoulette = d.code_ex === 400 ||
+    // 1. 룰렛후원 (Roulette) - 투네이션 공식 식별 코드 700
+    var hasRoulette = codeEx === 700 || code === 700 ||
+      c.type === "roulette" || c.type === 700 || c.type === 2 ||
       (Array.isArray(d.roulette) && d.roulette.length > 0) ||
       (Array.isArray(c.roulette) && c.roulette.length > 0) ||
       (typeof d.roulette === "string" && d.roulette.trim().length > 0) ||
       (typeof c.roulette === "string" && c.roulette.trim().length > 0) ||
-      c.roulette_item != null || c.roulette_name != null ||
-      c.type === "roulette" || c.type === 2 ||
-      (typeof c.message === "string" && (
-        c.message.indexOf("[룰렛]") !== -1 ||
-        c.message.indexOf("🎰") !== -1 ||
-        c.message.indexOf("룰렛") !== -1
-      ));
+      c.roulette_item != null || c.roulette_name != null;
     if (hasRoulette) return "roulette";
 
-    // 3. 럭키박스 (Luckybox)
-    var hasLuckybox = d.code_ex === 500 ||
+    // 2. 영상후원 (Video) - 투네이션 코드 300
+    var hasVideo = codeEx === 300 || code === 300 ||
+      c.type === "video" || c.type === 300 || c.type === 1 ||
+      (c.video_info != null && c.video_info !== "" && c.video_info !== false) ||
+      (typeof c.video_length === "number" && c.video_length > 0) ||
+      (c.video_begin != null && c.video_begin > 0) ||
+      c.video_id != null;
+    if (hasVideo) return "video";
+
+    // 3. 럭키박스 (Luckybox) - 투네이션 코드 500
+    var hasLuckybox = codeEx === 500 || code === 500 ||
+      c.type === "luckybox" || c.type === 500 || c.type === 3 ||
       d.luckybox != null || c.luckybox != null || c.lucky_box != null ||
-      c.box_name != null || c.type === "luckybox" || c.type === 3 ||
-      (c.title_info && typeof c.title_info.name === "string" && c.title_info.name.indexOf("럭키박스") !== -1) ||
-      (typeof c.message === "string" && (
-        c.message.indexOf("[럭키박스]") !== -1 ||
-        c.message.indexOf("🎁") !== -1 ||
-        c.message.indexOf("럭키박스") !== -1 ||
-        c.message.indexOf("럭키 박스") !== -1
-      ));
+      c.box_name != null ||
+      (c.title_info && typeof c.title_info.name === "string" && c.title_info.name.indexOf("럭키박스") !== -1);
     if (hasLuckybox) return "luckybox";
 
-    // 4. 일반후원 (Normal / Text / Voice)
+    // 4. 일반후원 (Normal / Text: 100 / Voice: 200)
     return "normal";
   }
 
@@ -998,6 +991,10 @@ footer button { padding: 4px 10px; font-size: 14px; }
     var msgParts = [];
     if (c.video_info && c.video_info.title) {
       msgParts.push("🎬 " + c.video_info.title);
+    }
+    var rResult = c.roulette_item || c.roulette_name || (Array.isArray(c.roulette) ? c.roulette.join(", ") : c.roulette);
+    if (rResult) {
+      msgParts.push("🎰 결과: " + rResult);
     }
     if (c.message) {
       msgParts.push(c.message);
