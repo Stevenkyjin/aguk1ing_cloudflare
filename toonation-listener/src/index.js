@@ -98,20 +98,55 @@ var claude_default = {
 function extractRouletteList(d, c) {
   d = d || {};
   c = c || {};
+
+  var rObj = (c.roulette && typeof c.roulette === "object" && !Array.isArray(c.roulette)) ? c.roulette
+    : (d.roulette && typeof d.roulette === "object" && !Array.isArray(d.roulette)) ? d.roulette
+    : null;
+
+  var name = "";
+  var item = "";
+
+  if (rObj) {
+    name = rObj.name || rObj.title || rObj.roulette_name || "";
+    if (rObj.conf && Array.isArray(rObj.conf.items) && typeof rObj.randomized_index === "number") {
+      var it = rObj.conf.items[rObj.randomized_index];
+      if (it && it.name) item = String(it.name).trim();
+    }
+    if (!item && (rObj.item || rObj.result || rObj.roulette_item)) {
+      item = String(rObj.item || rObj.result || rObj.roulette_item).trim();
+    }
+  }
+
   var rList = Array.isArray(c.roulette) ? c.roulette
     : Array.isArray(d.roulette) ? d.roulette
     : null;
   if (rList && rList.length > 0) {
     var filtered = rList.map(function (v) { return String(v || "").trim(); }).filter(Boolean);
-    if (filtered.length > 0) return filtered;
+    if (filtered.length >= 2) return filtered;
+    if (filtered.length === 1 && !item) item = filtered[0];
   }
-  var rName = c.roulette_name || d.roulette_name || c.roulette_title || d.roulette_title || (c.title_info && c.title_info.name);
-  var rItem = c.roulette_item || d.roulette_item || c.roulette_result || d.roulette_result;
-  if (rName && rItem) {
-    return [String(rName).trim(), String(rItem).trim()];
+
+  if (!name) {
+    name = c.roulette_name || d.roulette_name || c.roulette_title || d.roulette_title || "";
   }
-  if (rItem) return [String(rItem).trim()];
-  if (rName) return [String(rName).trim()];
+  if (!item) {
+    item = c.roulette_item || d.roulette_item || c.roulette_result || d.roulette_result || "";
+  }
+
+  var msg = (typeof c.message === "string" && c.message.trim()) ? c.message.trim() : "";
+  if ((!name || !item) && msg && (msg.includes("-") || msg.includes(":"))) {
+    var parts = msg.split(/\s*[-:]\s*/);
+    if (parts.length >= 2) {
+      if (!name) name = parts[0].trim();
+      if (!item) item = parts.slice(1).join(" - ").trim();
+    }
+  }
+
+  if (name && item) {
+    return [String(name).trim(), String(item).trim()];
+  }
+  if (item) return [String(item).trim()];
+  if (name) return [String(name).trim()];
   if (typeof c.roulette === "string" && c.roulette.trim()) {
     return c.roulette.split(/[,:\-]/).map(function (s) { return s.trim(); }).filter(Boolean);
   }
@@ -1015,47 +1050,54 @@ footer button { padding: 4px 10px; font-size: 14px; }
     d = d || {};
     c = c || {};
 
+    var rObj = (c.roulette && typeof c.roulette === "object" && !Array.isArray(c.roulette)) ? c.roulette
+      : (d.roulette && typeof d.roulette === "object" && !Array.isArray(d.roulette)) ? d.roulette
+      : null;
+
+    var name = "";
+    var item = "";
+
+    if (rObj) {
+      name = rObj.name || rObj.title || rObj.roulette_name || "";
+      if (rObj.conf && Array.isArray(rObj.conf.items) && typeof rObj.randomized_index === "number") {
+        var it = rObj.conf.items[rObj.randomized_index];
+        if (it && it.name) item = String(it.name).trim();
+      }
+      if (!item && (rObj.item || rObj.result || rObj.roulette_item)) {
+        item = String(rObj.item || rObj.result || rObj.roulette_item).trim();
+      }
+    }
+
     var rList = Array.isArray(c.roulette) ? c.roulette
       : Array.isArray(d.roulette) ? d.roulette
       : null;
     if (rList && rList.length > 0) {
       var filtered = rList.map(function (v) { return String(v || "").trim(); }).filter(Boolean);
-      if (filtered.length >= 2) {
-        return filtered.join(" - ");
-      } else if (filtered.length === 1) {
-        var extraName = c.roulette_name || d.roulette_name;
-        if (extraName && extraName !== filtered[0]) {
-          return extraName + " - " + filtered[0];
-        }
-        return filtered[0];
+      if (filtered.length >= 2) return filtered.join(" - ");
+      if (filtered.length === 1 && !item) item = filtered[0];
+    }
+
+    if (!name) {
+      name = c.roulette_name || d.roulette_name || c.roulette_title || d.roulette_title || "";
+    }
+    if (!item) {
+      item = c.roulette_item || d.roulette_item || c.roulette_result || d.roulette_result || "";
+    }
+
+    var msg = (typeof c.message === "string" && c.message.trim()) ? c.message.trim() : "";
+    if ((!name || !item) && msg && (msg.includes("-") || msg.includes(":"))) {
+      var parts = msg.split(/\s*[-:]\s*/);
+      if (parts.length >= 2) {
+        if (!name) name = parts[0].trim();
+        if (!item) item = parts.slice(1).join(" - ").trim();
       }
     }
 
-    var rObj = (c.roulette && typeof c.roulette === "object" && !Array.isArray(c.roulette)) ? c.roulette
-      : (d.roulette && typeof d.roulette === "object" && !Array.isArray(d.roulette)) ? d.roulette
-      : null;
-    if (rObj) {
-      var on = rObj.name || rObj.title || rObj.roulette_name;
-      var oi = rObj.item || rObj.result || rObj.roulette_item;
-      if (on && oi) return on + " - " + oi;
-      if (oi || on) return oi || on;
+    if (name && item) {
+      return name + " - " + item;
     }
-
-    var rName = c.roulette_name || d.roulette_name || c.roulette_title || d.roulette_title || (c.title_info && c.title_info.name);
-    var rItem = c.roulette_item || d.roulette_item || c.roulette_result || d.roulette_result;
-    if (rName && rItem && rName !== rItem) {
-      return rName + " - " + rItem;
-    }
-    if (rItem) return rItem;
-    if (rName) return rName;
-
-    var rStr = (typeof c.roulette === "string" && c.roulette.trim()) ? c.roulette.trim()
-      : (typeof d.roulette === "string" && d.roulette.trim()) ? d.roulette.trim()
-      : null;
-    if (rStr) {
-      return rStr.replace(/\s*[,:]\s*/g, " - ");
-    }
-
+    if (item) return item;
+    if (name) return name;
     return null;
   }
 
@@ -1082,8 +1124,19 @@ footer button { padding: 4px 10px; font-size: 14px; }
     if (rResult) {
       msgParts.push("결과: " + rResult);
     }
-    if (c.message && c.message !== rResult && c.message !== ("결과: " + rResult)) {
-      msgParts.push(c.message);
+    var rawMsg = (typeof c.message === "string") ? c.message.trim() : "";
+    if (rawMsg) {
+      var isDupRoulette = false;
+      if (rResult) {
+        var rNorm = rResult.replace(/[\s\-_:]+/g, "");
+        var mNorm = rawMsg.replace(/[\s\-_:]+/g, "");
+        if (mNorm === rNorm || mNorm === ("결과" + rNorm) || mNorm === ("룰렛" + rNorm)) {
+          isDupRoulette = true;
+        }
+      }
+      if (!isDupRoulette) {
+        msgParts.push(rawMsg);
+      }
     }
     if (msgParts.length > 0) {
       li.appendChild(el("span", "msg", msgParts.join(String.fromCharCode(10))));
