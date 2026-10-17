@@ -94,6 +94,33 @@ var claude_default = {
     ctx.waitUntil(stub.fetch("https://do.internal/ensure"));
   }
 };
+
+function extractRouletteList(d, c) {
+  d = d || {};
+  c = c || {};
+  var rList = Array.isArray(c.roulette) ? c.roulette
+    : Array.isArray(d.roulette) ? d.roulette
+    : null;
+  if (rList && rList.length > 0) {
+    var filtered = rList.map(function (v) { return String(v || "").trim(); }).filter(Boolean);
+    if (filtered.length > 0) return filtered;
+  }
+  var rName = c.roulette_name || d.roulette_name || c.roulette_title || d.roulette_title || (c.title_info && c.title_info.name);
+  var rItem = c.roulette_item || d.roulette_item || c.roulette_result || d.roulette_result;
+  if (rName && rItem) {
+    return [String(rName).trim(), String(rItem).trim()];
+  }
+  if (rItem) return [String(rItem).trim()];
+  if (rName) return [String(rName).trim()];
+  if (typeof c.roulette === "string" && c.roulette.trim()) {
+    return c.roulette.split(/[,:\-]/).map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+  if (typeof d.roulette === "string" && d.roulette.trim()) {
+    return d.roulette.split(/[,:\-]/).map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+  return undefined;
+}
+
 class ToonationListener {
   constructor(state, env) {
     this.state = state;
@@ -335,6 +362,7 @@ class ToonationListener {
       );
       return;
     }
+    const roulette = extractRouletteList(data, c);
     const id = (await sha256Hex(JSON.stringify(data))).slice(0, 32);
     const pending = await this.state.storage.get("pending") ?? [];
     if (pending.some((p) => p.id === id)) return;
@@ -342,7 +370,15 @@ class ToonationListener {
       const dropped = pending.shift();
       await this.addDead({ ...dropped, lastError: "\uB300\uAE30\uC5F4\uC774 \uAC00\uB4DD \uCC28 \uBC00\uB824\uB0A8" });
     }
-    pending.push({ id, name, amount, message, firstAt: now(), attempts: 0 });
+    pending.push({
+      id,
+      name,
+      amount,
+      message,
+      ...(roulette ? { roulette } : {}),
+      firstAt: now(),
+      attempts: 0
+    });
     await this.state.storage.put("pending", pending);
     await this.flushPending();
   }
@@ -386,7 +422,8 @@ class ToonationListener {
         amount: d.amount,
         id: d.id,
         name: d.name,
-        message: d.message
+        message: d.message,
+        ...(d.roulette ? { roulette: d.roulette } : {})
       }),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
     });
@@ -401,6 +438,7 @@ class ToonationListener {
       name: d.name,
       amount: d.amount,
       message: d.message,
+      ...(d.roulette ? { roulette: d.roulette } : {}),
       result
     });
   }
@@ -973,6 +1011,54 @@ footer button { padding: 4px 10px; font-size: 14px; }
     return "normal";
   }
 
+  function formatRouletteResult(d, c) {
+    d = d || {};
+    c = c || {};
+
+    var rList = Array.isArray(c.roulette) ? c.roulette
+      : Array.isArray(d.roulette) ? d.roulette
+      : null;
+    if (rList && rList.length > 0) {
+      var filtered = rList.map(function (v) { return String(v || "").trim(); }).filter(Boolean);
+      if (filtered.length >= 2) {
+        return filtered.join(" - ");
+      } else if (filtered.length === 1) {
+        var extraName = c.roulette_name || d.roulette_name;
+        if (extraName && extraName !== filtered[0]) {
+          return extraName + " - " + filtered[0];
+        }
+        return filtered[0];
+      }
+    }
+
+    var rObj = (c.roulette && typeof c.roulette === "object" && !Array.isArray(c.roulette)) ? c.roulette
+      : (d.roulette && typeof d.roulette === "object" && !Array.isArray(d.roulette)) ? d.roulette
+      : null;
+    if (rObj) {
+      var on = rObj.name || rObj.title || rObj.roulette_name;
+      var oi = rObj.item || rObj.result || rObj.roulette_item;
+      if (on && oi) return on + " - " + oi;
+      if (oi || on) return oi || on;
+    }
+
+    var rName = c.roulette_name || d.roulette_name || c.roulette_title || d.roulette_title || (c.title_info && c.title_info.name);
+    var rItem = c.roulette_item || d.roulette_item || c.roulette_result || d.roulette_result;
+    if (rName && rItem && rName !== rItem) {
+      return rName + " - " + rItem;
+    }
+    if (rItem) return rItem;
+    if (rName) return rName;
+
+    var rStr = (typeof c.roulette === "string" && c.roulette.trim()) ? c.roulette.trim()
+      : (typeof d.roulette === "string" && d.roulette.trim()) ? d.roulette.trim()
+      : null;
+    if (rStr) {
+      return rStr.replace(/\s*[,:]\s*/g, " - ");
+    }
+
+    return null;
+  }
+
   function donationRow(item, fresh) {
     var c = (item.data && item.data.content) || {};
     var type = classifyDonation(item);
@@ -992,11 +1078,11 @@ footer button { padding: 4px 10px; font-size: 14px; }
     if (c.video_info && c.video_info.title) {
       msgParts.push("🎬 " + c.video_info.title);
     }
-    var rResult = c.roulette_item || c.roulette_name || (Array.isArray(c.roulette) ? c.roulette.join(", ") : c.roulette);
+    var rResult = formatRouletteResult(item.data, c);
     if (rResult) {
-      msgParts.push("🎰 결과: " + rResult);
+      msgParts.push("결과: " + rResult);
     }
-    if (c.message) {
+    if (c.message && c.message !== rResult && c.message !== ("결과: " + rResult)) {
       msgParts.push(c.message);
     }
     if (msgParts.length > 0) {
