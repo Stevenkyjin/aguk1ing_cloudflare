@@ -3,7 +3,11 @@
   "main": "src/index.js",
   "compatibility_date": "2026-09-01",
   "keep_vars": true,
-  // 1분마다 Val Town /health 직접 점검
+  "services": [
+    { "binding": "TOONATION_LISTENER", "service": "toonation-listener" },
+    { "binding": "ANNOUNCE_CRON", "service": "aguking-announce-cron" }
+  ],
+  // 1분마다 Val Town, 투네이션 중계기, 크론 워커 삼각 교차 점검
   "triggers": {
     "crons": ["* * * * *"]
   }
