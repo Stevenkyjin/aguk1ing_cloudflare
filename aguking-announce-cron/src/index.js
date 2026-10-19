@@ -1,3 +1,12 @@
+/**
+ * Copyright (c) 2026 Stevenkyjin. All rights reserved.
+ *
+ * [PROPRIETARY & CONFIDENTIAL]
+ * 본 소스코드는 Stevenkyjin의 독점 자산입니다.
+ * 저작권자의 명시적 서면 허가 없는 무단 복제, 수정, 배포, 2차적 저작물 작성을 엄격히 금지합니다.
+ * Unauthorized copying, modification, or distribution is strictly prohibited.
+ */
+
 // aguking-announce-cron 실코드 (2026.10.16 Ver. 1.7.0 반영).
 // 출처: Aguking_Stack/cf-worker.example.js (동일 내용).
 // Val Town 크론은 매일 06시 초기화(cron.ts) 하나뿐이라, 예약 공지·엑셀 자동 타이머·
