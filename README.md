@@ -5,14 +5,13 @@
 | 폴더 | 종류 | 실행 주기 (wrangler.jsonc) | 상태 |
 |---|---|---|---|
 | `aguking-announce-cron/` | 크론 (`scheduled`) | 매분 (`* * * * *`) | ✅ 핵심 (예약 공지·엑셀 자동 타이머·상태 점검) |
-| `aguking-notice/` | 크론 (`scheduled`) | 없음 (`[]`) | ⛔ 비활성 (구 올인원, announce-cron과 중복) |
-| `aguking-youtube-check/` | 크론 (`scheduled`) | 없음 (`[]`) | ⛔ 비활성 (YouTube 연동 폐기, Val Town 410) |
+| `aguking-health-monitor/` | 크론 (`scheduled`) | 매분 (`* * * * *`) | 서비스 교차 상태 점검 |
 | `toonation-listener/` | 요청 수신 (`fetch`) | 없음 | ✅ 핵심 (후원 중계·큐·재전송) |
 
 실행 주기는 각 폴더의 `wrangler.jsonc` → `triggers.crons`에서 바꿀 수 있습니다.
 
-> 주의: 실제 배포 코드는 Cloudflare 대시보드에만 있고 레포 stub과 다를 수 있습니다.
-> 동작 계약은 `../Aguking_Stack/WORKERS.md`가 최신입니다.
+> 주의: 저장소 소스와 Cloudflare의 현재 실배포 코드가 같은지는 별도 확인이 필요합니다.
+> 동작 계약은 `../aguk1ing/WORKERS.md`를 참고합니다.
 > 비활성 2개(`aguking-notice`, `aguking-youtube-check`)는 대시보드에서도
 > Triggers를 끄거나 Worker를 삭제해야 합니다. 켜져 있으면 분당 2회 중복 호출로
 > `countWorker()` 추정치가 2배로 뻥튀기됩니다.
@@ -29,18 +28,16 @@
 >
 > ## toonation-listener 취급 주의
 >
-> - 원본 소스 없음. 실배포 코드 = 대시보드 + 루트의 번들 백업(Durable Object 포함).
-> - 레포 `toonation-listener/src/index.js`는 플레이스홀더이므로 **절대 배포되면 안 됨**.
->   대시보드 → toonation-listener → Settings → Builds에서 Git 연동을 끊고 수동 배포 유지.
-> - 이 폴더에 파일을 추가·수정하면 watch path 빌드가 스텁을 실배포할 수 있으니
->   백업 파일은 루트에만 둔다.
+> - 현재 `toonation-listener/src/index.js`에는 Durable Object와 관리 화면을 포함한 코드가 있습니다.
+> - 루트의 2026-09-29 번들은 당시 운영본 백업으로 보존합니다. 이번 수정 대상으로 사용하지 않았습니다.
+> - 현재 실배포본과의 일치 여부는 검증하지 않았습니다. Git 자동 배포 대신 수동 검토·배포를 유지하세요.
 
 ## Cloudflare 배포 설정 (Worker마다 Settings → Builds)
 
 | 항목 | 값 |
 |---|---|
 | Git repository | `aguk1ing_cloudflare` |
-| Root directory | 해당 폴더 이름 (예: `aguking-notice`) |
+| Root directory | 해당 폴더 이름 (예: `aguking-announce-cron`) |
 | Deploy command | `npx wrangler deploy` |
 | Build watch paths | `해당폴더/*` (선택) |
 
@@ -49,3 +46,9 @@
 - `wrangler.jsonc`의 `name`은 Cloudflare의 Worker 이름과 정확히 같아야 합니다.
 - Secret은 배포해도 유지되고, 일반 변수는 `keep_vars: true`로 유지됩니다.
 - KV·D1·R2 같은 바인딩을 쓰게 되면 `wrangler.jsonc`에 적어야 배포 후에도 남습니다.
+
+## 로컬 보안 회귀 테스트
+
+Node.js 24 이상에서 `node --test --test-isolation=none tests/*.test.mjs`를 실행합니다. 실제 외부 요청은 보내지 않습니다.
+
+`GET /health`는 조회만 수행합니다. `restart=1`, `clear-error=1` 쿼리는 상태를 변경하지 않습니다. 재시작은 `POST /restart`, 오류 삭제는 `POST /clear-error`이며 `x-control-key` 인증이 필요합니다. `/start`, `/stop`, `/clear-pending` 등 관리 변경도 POST만 허용합니다.

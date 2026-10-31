@@ -68,13 +68,6 @@ var claude_default = {
 
     if (req.method === "GET" && pathname === "/health") {
       const stub = env.TOONATION.get(env.TOONATION.idFromName("main"));
-      if (searchParams.get("restart") === "1") {
-        await stub.fetch("https://do.internal/stop");
-        await stub.fetch("https://do.internal/start");
-      }
-      if (searchParams.get("clear-error") === "1") {
-        await stub.fetch("https://do.internal/clear-error");
-      }
       const res = await stub.fetch("https://do.internal/overview");
       const ov = await res.json();
       const s = ov.status || {};
@@ -93,7 +86,15 @@ var claude_default = {
     if (!env.CONTROL_SECRET || !key || !await safeEqual(key, env.CONTROL_SECRET)) {
       return json({ ok: false, error: "unauthorized" }, 401);
     }
+    const mutations = new Set(["/start", "/stop", "/restart", "/clear-error", "/clear-pending", "/admin-clear-queue-20261016", "/ensure"]);
+    if (mutations.has(pathname) && req.method !== "POST") {
+      return new Response("Method Not Allowed", { status: 405, headers: { Allow: "POST" } });
+    }
     const stub = env.TOONATION.get(env.TOONATION.idFromName("main"));
+    if (pathname === "/restart") {
+      await stub.fetch(new Request("https://do.internal/stop", { method: "POST" }));
+      return stub.fetch(new Request("https://do.internal/start", { method: "POST" }));
+    }
     return stub.fetch(req);
   },
   // í¬ë¡ : ìëì´ ì´ë¤ ì´ì ë¡ë  ì¬ë¼ì¡ì ëë¥¼ ëë¹í ìì ë§.
@@ -226,11 +227,7 @@ class ToonationListener {
   }
   async status() {
     const pending = (await this.state.storage.get("pending") ?? []).length;
-    let lastError = await this.state.storage.get("lastError") ?? null;
-    if (pending === 0 && lastError) {
-      await this.state.storage.delete("lastError");
-      lastError = null;
-    }
+    const lastError = await this.state.storage.get("lastError") ?? null;
     return {
       ok: true,
       connected: this.isOpen(),
