@@ -3,9 +3,8 @@
   "main": "src/index.js",
   "compatibility_date": "2026-09-01",
   "keep_vars": true,
-  // 핵심 1분 크론: POST /admin/announcement-run-due 호출.
-  // 로컬 예제 코드: Aguking_Stack/cf-worker.example.js
+  // 1분 크론 전면 비활성화 (crons: [])
   "triggers": {
-    "crons": ["* * * * *"]
+    "crons": []
   }
 }

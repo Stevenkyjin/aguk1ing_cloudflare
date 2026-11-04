@@ -7,8 +7,8 @@
     { "binding": "TOONATION_LISTENER", "service": "toonation-listener" },
     { "binding": "ANNOUNCE_CRON", "service": "aguking-announce-cron" }
   ],
-  // 1분마다 Val Town, 투네이션 중계기, 크론 워커 삼각 교차 점검
+  // 1분 크론 전면 비활성화 (crons: [])
   "triggers": {
-    "crons": ["* * * * *"]
+    "crons": []
   }
 }
