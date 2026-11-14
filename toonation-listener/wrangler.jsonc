@@ -5,7 +5,7 @@
   "keep_vars": true,
   "vars": {
     "CHANNEL": "암본이수혁aguking",
-    "STACK_API_URL": "https://aguking-stack.val.run/api/donation"
+    "STACK_API_URL": "https://agu.thenoir.dev/api/donation"
   },
   "durable_objects": {
     "bindings": [
