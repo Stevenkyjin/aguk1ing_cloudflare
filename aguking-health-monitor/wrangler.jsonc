@@ -7,8 +7,8 @@
     { "binding": "TOONATION_LISTENER", "service": "toonation-listener" },
     { "binding": "ANNOUNCE_CRON", "service": "aguking-announce-cron" }
   ],
-  // 1분 크론 전면 비활성화 (crons: [])
+  // 1분 크론 3각 교차 감시망 (복구 완료)
   "triggers": {
-    "crons": []
+    "crons": ["* * * * *"]
   }
 }

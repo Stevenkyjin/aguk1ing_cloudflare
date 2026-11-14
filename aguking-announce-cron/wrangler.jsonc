@@ -3,8 +3,8 @@
   "main": "src/index.js",
   "compatibility_date": "2026-09-01",
   "keep_vars": true,
-  // 1분 크론 전면 비활성화 (crons: [])
+  // 핵심 1분 크론: POST /admin/announcement-run-due 호출 (복구 완료)
   "triggers": {
-    "crons": []
+    "crons": ["* * * * *"]
   }
 }
