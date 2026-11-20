@@ -135,7 +135,11 @@ async function checkAllServices(env) {
   const cronUrl = env.CRON_HEALTH_URL || DEFAULT_CRON_URL;
 
   const [backendRes, toonRes, cronRes] = await Promise.all([
-    probeTarget(null, backendUrl, { isJson: true }),
+    probeTarget(null, backendUrl, {
+      isJson: true,
+      validate: (data) => data.ok === true,
+      validateReason: () => "백엔드 상태 비정상",
+    }),
     probeTarget(env.TOONATION_LISTENER, toonationUrl, {
       isJson: true,
       validate: (d) => d && d.connected === true,
