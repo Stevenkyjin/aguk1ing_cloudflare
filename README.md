@@ -47,6 +47,10 @@
 - Secret은 배포해도 유지되고, 일반 변수는 `keep_vars: true`로 유지됩니다.
 - KV·D1·R2 같은 바인딩을 쓰게 되면 `wrangler.jsonc`에 적어야 배포 후에도 남습니다.
 
+## 중계 관리 키 교체
+
+`toonation-listener`의 `CONTROL_SECRET`은 중계 관리 화면과 운영 명령에서 사용합니다. 새 값을 운영 비밀번호 관리자에 저장한 뒤 Cloudflare의 해당 Worker 설정에서 같은 이름의 Secret을 갱신하고, 관리 화면에 새 키를 입력하세요. 자동 상태 점검은 공개 상태 조회를 사용합니다.
+
 ## 로컬 보안 회귀 테스트
 
 Node.js 24 이상에서 `node --test --test-isolation=none tests/*.test.mjs`를 실행합니다. 실제 외부 요청은 보내지 않습니다.
