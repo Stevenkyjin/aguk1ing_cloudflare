@@ -152,9 +152,11 @@
 
 ### 4.1 `toonation-listener` 웹소켓 재가동
 `POST /start` 엔드포인트를 호출하여 대기 모드를 풀고 투네이션 웹소켓을 다시 엽니다:
-```bash
-curl.exe -i -s -X POST "https://toonation-listener.qscesz0102.workers.dev/start" \
-  -H "x-control-key: shutdown_control_key_20261104"
+현재 제어 키를 비밀번호 관리자에서 PowerShell 세션 환경 변수 `CONTROL_SECRET`에 불러옵니다.
+
+```powershell
+if (-not $env:CONTROL_SECRET) { throw "CONTROL_SECRET is required" }
+curl.exe -i -s -X POST "https://toonation-listener.qscesz0102.workers.dev/start" -H "x-control-key: $env:CONTROL_SECRET"
 ```
 * **정상 응답 확인**: `{"ok":true,"connected":true,"connecting":false,"stopped":false}`
 
@@ -255,6 +257,6 @@ curl.exe -i -s -X POST "https://toonation-listener.qscesz0102.workers.dev/start"
 
 ## 6. 비상 셧다운 재적용 (Emergency Shutdown)
 만약 복구 후 다시 모든 기능을 전면 정지해야 할 경우:
-1. `toonation-listener`: `curl.exe -X POST "https://toonation-listener.qscesz0102.workers.dev/stop" -H "x-control-key: shutdown_control_key_20261104"`
+1. `toonation-listener`: `curl.exe -X POST "https://toonation-listener.qscesz0102.workers.dev/stop" -H "x-control-key: $env:CONTROL_SECRET"`
 2. `aguk1ing` (Val Town): `main.ts` / `cron.ts` / `notify.ts`의 플래그를 `false`로 되돌리고 배포.
 3. `aguk1ing_cloudflare`: `wrangler.jsonc`의 `crons`를 `[]`로 변경 후 재배포.
