@@ -30,7 +30,7 @@
 >
 > - 현재 `toonation-listener/src/index.js`에는 Durable Object와 관리 화면을 포함한 코드가 있습니다.
 > - 루트의 2026-09-29 번들은 당시 운영본 백업으로 보존합니다. 이번 수정 대상으로 사용하지 않았습니다.
-> - 현재 실배포본과의 일치 여부는 검증하지 않았습니다. Git 자동 배포 대신 수동 검토·배포를 유지하세요.
+> - 배포 전 활성 버전의 모듈과 기준 커밋을 같은 esbuild 옵션으로 비교하고, 기존 Durable Object 및 변수 바인딩을 확인한 뒤 수동 배포합니다.
 
 ## Cloudflare 배포 설정 (Worker마다 Settings → Builds)
 
@@ -56,3 +56,18 @@
 Node.js 24 이상에서 `node --test --test-isolation=none tests/*.test.mjs`를 실행합니다. 실제 외부 요청은 보내지 않습니다.
 
 `GET /health`는 조회만 수행합니다. `restart=1`, `clear-error=1` 쿼리는 상태를 변경하지 않습니다. 재시작은 `POST /restart`, 오류 삭제는 `POST /clear-error`이며 `x-control-key` 인증이 필요합니다. `/start`, `/stop`, `/clear-pending` 등 관리 변경도 POST만 허용합니다.
+
+## 후원 전송과 장부 대조
+
+`STACK_API_URL`은 Vercel의 HTTPS `/api/donation` 주소입니다. 후원 전용 `DONATION_API_SECRET`을 두 서비스에 같은 값으로 설정합니다. Worker는 `x-donation-key` 헤더를 사용합니다. 관리 화면용 `CONTROL_SECRET`은 별도이며, 비어 있어도 자동 중계와 공개 상태 조회는 동작합니다.
+
+정상 실행 중인 중계기는 대기·검토 목록의 원래 ID를 `POST /api/donation/receipts`에서 50개씩 읽습니다. 장부 조회에 실패하면 큐를 그대로 보관합니다. 처리된 건은 건너뛰고, 미처리임을 확인한 7일 이내 대기·인증 거절 건만 원래 ID로 전달합니다. 오래된 건, 장부 처리 중인 건, 영구 오류는 검토 대상으로 남깁니다. 수동 정지 상태에서는 전송을 중단합니다.
+
+| 공개 상태 항목 | 의미 |
+| --- | --- |
+| `pending`, `oldestPendingAt` | 전송 대기 건수와 가장 오래된 최초 수신 시각 |
+| `dead` | 장부와 별도로 확인이 필요한 보관 건수 |
+| `deliveryAuthBlocked` | 전용 키 미설정 또는 인증 거절 |
+| `reconciliation` | 마지막 대조 시각과 조회·처리 완료·보류·전송 대상·검토 건수. 전송 대상 수는 처리 완료 수와 별도로 집계합니다. |
+
+운영 상태 확인은 일반 `GET /health`를 사용합니다. 원래 ID, 후원자명, 메시지, 키는 공개 상태 응답에 포함하지 않습니다. 운영 대기열을 비우기 전에 실제 후원 장부를 먼저 대조합니다.
