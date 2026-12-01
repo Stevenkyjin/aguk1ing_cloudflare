@@ -12,7 +12,10 @@ const RECONNECT_DELAY_MS = 1e3;
 const FETCH_TIMEOUT_MS = 3e4;
 const MAX_RAW_KEPT = 100;
 const MAX_PENDING = 500;
-const MAX_DEAD_KEPT = 50;
+const RECEIPT_BATCH = 50;
+const RECEIPT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const RECEIPT_RECHECK_MS = 10 * 60 * 1000;
+class DeliveryAuthError extends Error {}
 const WS_OPEN = 1;
 class PermanentError extends Error {
 }
@@ -68,18 +71,9 @@ var claude_default = {
 
     if (req.method === "GET" && pathname === "/health") {
       const stub = env.TOONATION.get(env.TOONATION.idFromName("main"));
-      const res = await stub.fetch("https://do.internal/overview");
-      const ov = await res.json();
-      const s = ov.status || {};
-      return json({
-        ok: s.ok && s.connected,
-        connected: s.connected,
-        connecting: s.connecting,
-        stopped: s.stopped,
-        pending: s.pending,
-        connectedAt: s.connectedAt,
-        lastError: s.lastError,
-      }, s.connected ? 200 : 503);
+      const res = await stub.fetch("https://do.internal/health");
+      const s = await res.json();
+      return json(s, s.connected ? 200 : 503);
     }
 
     const key = req.headers.get("x-control-key") || searchParams.get("key");
@@ -196,16 +190,20 @@ class ToonationListener {
       return json({ ok: true, stopped: true });
     }
     if (path === "/clear-pending" || path === "/admin-clear-queue-20261016") {
-      const pending = await this.state.storage.get("pending") ?? [];
-      const count = pending.length;
-      await this.state.storage.put("pending", []);
-      await this.setError(null);
-      return json({ ok: true, cleared: count });
+      const clear = this.chain.then(async () => {
+        const pending = await this.state.storage.get("pending") ?? [];
+        await this.state.storage.put("pending", []);
+        await this.setError(null);
+        return json({ ok: true, cleared: pending.length });
+      });
+      this.chain = clear.catch(() => {});
+      return clear;
     }
     if (path === "/clear-error") {
       await this.state.storage.delete("lastError");
       return json({ ok: true });
     }
+    if (path === "/health") return json(await this.health());
     if (path === "/status") return json(await this.status());
     if (path === "/debug") return json(await this.state.storage.get("lastHtml") ?? null);
     if (path === "/raw") return json(await this.state.storage.get("raw") ?? []);
@@ -224,6 +222,23 @@ class ToonationListener {
       });
     }
     return json({ ok: false, error: "unknown path", path, originalUrl: req.url }, 404);
+  }
+  async health() {
+    const storage = this.state.storage;
+    const [pending, dead, blocked, reconciliation, stopped] = await Promise.all([
+      storage.get("pending"), storage.get("dead"), storage.get("deliveryAuthBlocked"),
+      storage.get("reconciliation"), this.isStopped()
+    ]);
+    const times = (pending ?? []).map(item => Date.parse(item.firstAt)).filter(Number.isFinite);
+    const connected = this.isOpen();
+    return {
+      ok: connected, connected, connecting: this.connecting !== null, stopped,
+      connectedAt: this.connectedAt ? new Date(this.connectedAt).toISOString() : null,
+      pending: (pending ?? []).length, dead: (dead ?? []).length,
+      oldestPendingAt: times.length ? new Date(Math.min(...times)).toISOString() : null,
+      deliveryAuthBlocked: !this.env.DONATION_API_SECRET || blocked === true,
+      reconciliation: reconciliation ?? null
+    };
   }
   async status() {
     const pending = (await this.state.storage.get("pending") ?? []).length;
@@ -361,8 +376,8 @@ class ToonationListener {
           this.closeSocket("ping failed");
         }
       }
-      if (!this.isOpen()) await this.connect();
       await this.enqueue(() => this.flushPending());
+      if (!this.isOpen()) await this.connect();
     } finally {
       if (!await this.isStopped()) {
         await this.state.storage.setAlarm(Date.now() + ALARM_INTERVAL_MS);
@@ -406,11 +421,8 @@ class ToonationListener {
     const roulette = extractRouletteList(data, c);
     const id = (await sha256Hex(JSON.stringify(data))).slice(0, 32);
     const pending = await this.state.storage.get("pending") ?? [];
-    if (pending.some((p) => p.id === id)) return;
-    if (pending.length >= MAX_PENDING) {
-      const dropped = pending.shift();
-      await this.addDead({ ...dropped, lastError: "\uB300\uAE30\uC5F4\uC774 \uAC00\uB4DD \uCC28 \uBC00\uB824\uB0A8" });
-    }
+    if (pending.some((p) => p.id === id) ||
+        (await this.state.storage.get("dead") ?? []).some(p => p.id === id)) return;
     pending.push({
       id,
       name,
@@ -420,60 +432,121 @@ class ToonationListener {
       firstAt: now(),
       attempts: 0
     });
-    await this.state.storage.put("pending", pending);
+    // 원래 ID를 유지한다. 오래된 대기를 버리지 않고, 넘친 새 건은 재처리 가능한 보류 목록에 보관한다.
+    if (pending.length > MAX_PENDING) {
+      const overflow = pending.pop();
+      const dead = await this.state.storage.get("dead") ?? [];
+      if (!dead.some(item => item.id === overflow.id)) {
+        dead.push({ ...overflow, queueOverflow: true });
+        await this.state.storage.put("dead", dead);
+      }
+    } else {
+      await this.state.storage.put("pending", pending);
+    }
     await this.flushPending();
   }
   /** ëê¸°ì´ ìììë¶í° ì ì¡. ì¼ìì  ì¤í¨ê° ëë©´ ê±°ê¸°ì ë©ì¶ê³  ë¤ì ìë ë ì¬ìë */
+  async callBackend(receipts, body) {
+    if (!this.env.DONATION_API_SECRET) throw new DeliveryAuthError("후원 전송 키 미설정");
+    const url = new URL(this.env.STACK_API_URL);
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+      throw new Error("후원 서버 주소 설정 확인");
+    }
+    if (receipts) url.pathname = url.pathname.replace(/\/$/, "") + "/receipts";
+    const res = await fetch(url, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      headers: { "content-type": "application/json", "x-donation-key": this.env.DONATION_API_SECRET },
+      body: JSON.stringify({ ...body, channel: this.env.CHANNEL })
+    });
+    const result = await res.json().catch(() => null);
+    const message = `후원 API 응답 오류 (status ${res.status})`;
+    if (res.status === 401 || res.status === 403 ||
+        (res.status === 503 && result?.code === "donation_key_unavailable")) throw new DeliveryAuthError(message);
+    if (!receipts && [400, 422].includes(res.status)) throw new PermanentError(message);
+    if (!res.ok || result?.ok !== true || result.status === "disabled") throw new Error(message);
+    return result;
+  }
+  async reconcile(pending, dead) {
+    const storage = this.state.storage;
+    const ids = [...new Set([...pending, ...dead].map(item => item.id)
+      .filter(id => typeof id === "string" && /^[0-9a-f]{32}$/.test(id)))];
+    const states = new Map();
+    for (let i = 0; i < Math.max(1, ids.length); i += RECEIPT_BATCH) {
+      const batch = ids.slice(i, i + RECEIPT_BATCH);
+      const result = await this.callBackend(true, { ids: batch });
+      if (!Array.isArray(result.states) || result.states.length !== batch.length ||
+          result.states.some(state => !["processed", "held", "unseen"].includes(state))) {
+        throw new Error("후원 장부 조회 응답 확인");
+      }
+      batch.forEach((id, j) => states.set(id, result.states[j]));
+    }
+    const summary = { checkedAt: now(), compared: ids.length, processed: 0, held: 0, ready: 0, review: 0 };
+    const ready = [], review = [], handled = new Set();
+    const inspect = (item, wasPending) => {
+      if (handled.has(item.id) && states.has(item.id)) return;
+      handled.add(item.id);
+      const state = states.get(item.id);
+      if (state === "processed") { summary.processed++; return; }
+      const age = Date.now() - Date.parse(item.firstAt);
+      const retryable = wasPending || item.queueOverflow === true || /\bstatus (401|403)\b/.test(item.lastError ?? "");
+      if (state === "unseen" && retryable && age >= 0 && age < RECEIPT_WINDOW_MS && ready.length < MAX_PENDING) {
+        ready.push(item);
+        summary.ready++;
+      } else {
+        review.push(item);
+        if (state === "held") summary.held++;
+        else summary.review++;
+      }
+    };
+    pending.forEach(item => inspect(item, true));
+    dead.forEach(item => inspect(item, false));
+    const update = { pending: ready, dead: review, deliveryAuthBlocked: false, receiptCheckedAt: Date.now() };
+    if (pending.length || dead.length) update.reconciliation = summary;
+    else if (!await storage.get("reconciliation")) update.reconciliation = summary;
+    await storage.put(update);
+    return ready;
+  }
   async flushPending() {
-    const pending = await this.state.storage.get("pending") ?? [];
-    if (pending.length === 0) return;
-    while (pending.length > 0) {
-      const item = pending[0];
+    if (await this.isStopped()) return;
+    const storage = this.state.storage;
+    const pending = await storage.get("pending") ?? [];
+    const dead = await storage.get("dead") ?? [];
+    const checkedAt = await storage.get("receiptCheckedAt") ?? 0;
+    if (!pending.length && Date.now() - checkedAt < RECEIPT_RECHECK_MS && !await storage.get("deliveryAuthBlocked")) return;
+    let ready;
+    try {
+      ready = await this.reconcile(pending, dead);
+    } catch (error) {
+      if (error instanceof DeliveryAuthError) await storage.put("deliveryAuthBlocked", true);
+      await this.setError(error instanceof DeliveryAuthError ? error.message : "후원 장부 대조 대기");
+      return;
+    }
+    while (ready.length && !await this.isStopped()) {
+      const item = ready[0];
       try {
         await this.send(item);
-        pending.shift();
-        await this.state.storage.put("pending", pending);
-      } catch (e) {
-        const message = errMsg(e);
-        if (e instanceof PermanentError) {
-          pending.shift();
-          await this.state.storage.put("pending", pending);
-          await this.addDead({ ...item, lastError: message });
-          await this.setError(`\uC2A4\uD0DD \uC804\uC1A1 \uC2E4\uD328 (\uC7AC\uC2DC\uB3C4 \uC548 \uD568, /pending \uD655\uC778): ${message}`);
+        ready.shift();
+        await storage.put("pending", ready);
+      } catch (error) {
+        item.attempts = (item.attempts || 0) + 1;
+        item.lastError = errMsg(error);
+        if (error instanceof PermanentError) {
+          const review = await storage.get("dead") ?? [];
+          ready.shift();
+          await storage.put({ pending: ready, dead: [...review, item] });
           continue;
         }
-        item.attempts += 1;
-        item.lastError = message;
-        await this.state.storage.put("pending", pending);
-        await this.setError(`\uC2A4\uD0DD \uC804\uC1A1 \uC2E4\uD328, \uC7AC\uC2DC\uB3C4 \uB300\uAE30 \uC911 (${pending.length}\uAC74): ${message}`);
+        await storage.put({ pending: ready, deliveryAuthBlocked: error instanceof DeliveryAuthError });
+        await this.setError("후원 전송 재시도 대기");
         return;
       }
     }
-    await this.state.storage.delete("lastError");
   }
   async send(d) {
-    const res = await fetch(this.env.STACK_API_URL, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-stack-key": this.env.STACK_API_SECRET
-      },
-      body: JSON.stringify({
-        channel: this.env.CHANNEL,
-        amount: d.amount,
-        id: d.id,
-        name: d.name,
-        message: d.message,
-        ...(d.roulette ? { roulette: d.roulette } : {})
-      }),
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    const result = await this.callBackend(false, {
+      amount: d.amount, id: d.id, name: d.name, message: d.message,
+      ...(d.roulette ? { roulette: d.roulette } : {})
     });
-    const result = await res.json().catch(() => ({ status: res.status }));
-    if (!res.ok) {
-      const msg = `\uC2A4\uD0DD API \uC751\uB2F5 \uC624\uB958 (status ${res.status})`;
-      const permanent = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
-      throw permanent ? new PermanentError(msg) : new Error(msg);
-    }
     await this.state.storage.put("lastDonation", {
       at: now(),
       name: d.name,
@@ -483,11 +556,7 @@ class ToonationListener {
       result
     });
   }
-  async addDead(item) {
-    const dead = await this.state.storage.get("dead") ?? [];
-    dead.push(item);
-    await this.state.storage.put("dead", dead.slice(-MAX_DEAD_KEPT));
-  }
+
 }
 const DASHBOARD_HTML = `<!doctype html>
 <html lang="ko">

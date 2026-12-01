@@ -13,7 +13,7 @@ function environment() {
   const paths = [];
   const stub = { fetch: async req => {
     paths.push(new URL(typeof req === 'string' ? req : req.url).pathname);
-    return Response.json({ status: { ok: true, connected: true, pending: 0 } });
+    return Response.json({ ok: true, connected: true, pending: 0 });
   } };
   return { paths, env: { CONTROL_SECRET: 'local-test-only', TOONATION: {
     idFromName: value => value, get: () => stub,
@@ -24,7 +24,7 @@ test('public health query parameters cannot restart or clear errors', async () =
   const {env, paths} = environment();
   const response = await listener.fetch(new Request('https://local.test/health?restart=1&clear-error=1'), env);
   assert.equal(response.status, 200);
-  assert.deepEqual(paths, ['/overview']);
+  assert.deepEqual(paths, ['/health']);
 });
 
 test('restart requires a valid control key', async () => {
