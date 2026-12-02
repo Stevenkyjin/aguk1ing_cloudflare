@@ -25,6 +25,14 @@ function json(body, status = 200) {
     headers: { "content-type": "application/json; charset=utf-8" }
   });
 }
+function oldestPendingAt(items) {
+  let oldest = Infinity;
+  for (const item of items) {
+    const t = Date.parse(item.firstAt);
+    if (Number.isFinite(t)) oldest = Math.min(oldest, t);
+  }
+  return Number.isFinite(oldest) ? new Date(oldest).toISOString() : null;
+}
 function errMsg(e) {
   return e instanceof Error ? e.message : String(e);
 }
@@ -71,9 +79,24 @@ var claude_default = {
 
     if (req.method === "GET" && pathname === "/health") {
       const stub = env.TOONATION.get(env.TOONATION.idFromName("main"));
-      const res = await stub.fetch("https://do.internal/health");
-      const s = await res.json();
-      return json(s, s.connected ? 200 : 503);
+      // 이미 실행 중인 이전 Durable Object도 /overview를 지원한다.
+      const res = await stub.fetch("https://do.internal/overview?health=1");
+      const overview = res.ok ? await res.json().catch(() => null) : null;
+      const s = overview?.status;
+      if (typeof s?.connected !== "boolean") return json({ ok: false, error: "중계기 상태 조회 실패" }, 503);
+      const report = s.reconciliation;
+      const reconciliation = report && {
+        checkedAt: report.checkedAt, compared: report.compared, processed: report.processed,
+        held: report.held, ready: report.ready, review: report.review
+      };
+      return json({
+        ok: s.connected, connected: s.connected, connecting: s.connecting === true,
+        stopped: s.stopped === true, connectedAt: s.connectedAt ?? null, pending: s.pending,
+        dead: s.dead ?? overview.dead?.length ?? null,
+        oldestPendingAt: s.oldestPendingAt ?? oldestPendingAt(overview.pending ?? []),
+        deliveryAuthBlocked: s.deliveryAuthBlocked ?? null,
+        reconciliation: reconciliation ?? null
+      }, s.connected ? 200 : 503);
     }
 
     const key = req.headers.get("x-control-key") || searchParams.get("key");
@@ -203,11 +226,11 @@ class ToonationListener {
       await this.state.storage.delete("lastError");
       return json({ ok: true });
     }
-    if (path === "/health") return json(await this.health());
     if (path === "/status") return json(await this.status());
     if (path === "/debug") return json(await this.state.storage.get("lastHtml") ?? null);
     if (path === "/raw") return json(await this.state.storage.get("raw") ?? []);
     if (path === "/overview") {
+      if (new URL(req.url).searchParams.get("health") === "1") return json({ status: await this.health() });
       return json({
         status: await this.status(),
         raw: await this.state.storage.get("raw") ?? [],
@@ -229,13 +252,12 @@ class ToonationListener {
       storage.get("pending"), storage.get("dead"), storage.get("deliveryAuthBlocked"),
       storage.get("reconciliation"), this.isStopped()
     ]);
-    const times = (pending ?? []).map(item => Date.parse(item.firstAt)).filter(Number.isFinite);
     const connected = this.isOpen();
     return {
       ok: connected, connected, connecting: this.connecting !== null, stopped,
       connectedAt: this.connectedAt ? new Date(this.connectedAt).toISOString() : null,
       pending: (pending ?? []).length, dead: (dead ?? []).length,
-      oldestPendingAt: times.length ? new Date(Math.min(...times)).toISOString() : null,
+      oldestPendingAt: oldestPendingAt(pending ?? []),
       deliveryAuthBlocked: !this.env.DONATION_API_SECRET || blocked === true,
       reconciliation: reconciliation ?? null
     };
