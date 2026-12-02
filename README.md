@@ -61,6 +61,8 @@ Node.js 24 이상에서 `node --test --test-isolation=none tests/*.test.mjs`를 
 
 `STACK_API_URL`은 Vercel의 HTTPS `/api/donation` 주소입니다. 후원 전용 `DONATION_API_SECRET`을 두 서비스에 같은 값으로 설정합니다. Worker는 `x-donation-key` 헤더를 사용합니다. 관리 화면용 `CONTROL_SECRET`은 별도이며, 비어 있어도 자동 중계와 공개 상태 조회는 동작합니다.
 
+후원을 수신하려면 **Workers & Pages → toonation-listener → Settings → Variables and Secrets**에서 해당 방송의 투네이션 알림창 주소를 `ALERTBOX_URL`이라는 Secret으로 등록합니다. 공개 상태에서 `connected`는 수신 연결, `pending`과 `dead`는 이미 수신한 건의 보관 상태입니다. 연결이 끊겨 있던 기간에는 투네이션 원본 후원 내역과 장부를 대조합니다. 주소를 등록한 뒤에는 `connected`와 `connectedAt`을 확인합니다. 수동 정지 또는 최초 시작 상태라면 운영자가 관리 키를 지정한 뒤 관리 화면에서 시작합니다.
+
 정상 실행 중인 중계기는 대기·검토 목록의 원래 ID를 `POST /api/donation/receipts`에서 50개씩 읽습니다. 장부 조회에 실패하면 큐를 그대로 보관합니다. 처리된 건은 건너뛰고, 미처리임을 확인한 7일 이내 대기·인증 거절 건만 원래 ID로 전달합니다. 오래된 건, 장부 처리 중인 건, 영구 오류는 검토 대상으로 남깁니다. 수동 정지 상태에서는 전송을 중단합니다.
 
 | 공개 상태 항목 | 의미 |
